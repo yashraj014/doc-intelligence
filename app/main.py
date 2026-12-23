@@ -2,16 +2,24 @@ from fastapi import FastAPI,File,UploadFile,HTTPException
 import hashlib
 import uuid
 import asyncio
+from pydantic import BaseModel
 from app.parser import extract_pages
 from app.chunker import chunk_pages
 from app.embedder import embed_texts
-from app.vector_store import upsert_chunks
+from app.vector_store import upsert_chunks,search
+
 
 app = FastAPI()
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
 
 documents: dict[str, str] = {}
+
+class SearchRequest(BaseModel):
+    question: str
+    document_id: str | None = None
+    top_k: int = 5
+    
 
 @app.post("/documents")
 async def add_documents(file:UploadFile = File(...)):
@@ -96,4 +104,24 @@ async def add_documents(file:UploadFile = File(...)):
         "document_id": document_id,
         "page_count": len(pages),
         "chunk_count": len(chunks),
+    }
+    
+@app.post("/search")
+async def search_documents(body: SearchRequest):
+    try:
+        query_vectors = await embed_texts([body.question])
+        hits = await asyncio.to_thread(
+            search,
+            query_vectors[0],
+            body.top_k,
+            body.document_id,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Search failed: {exc}",
+        )
+    return {
+        "question": body.question,
+        "results": hits,
     }

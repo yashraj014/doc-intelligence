@@ -1,7 +1,7 @@
 import uuid
 import os
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import Distance, PointStruct, VectorParams,FieldCondition,Filter,MatchValue
 
 QDRANT_URL = os.environ.get("QDRANT_URL", "http://localhost:6333")
 COLLECTION_NAME = "documents"
@@ -40,3 +40,37 @@ def upsert_chunks(
     ]
 
     client.upsert(collection_name=COLLECTION_NAME, points=points)
+    
+    
+def search(
+    query_vector: list[float],
+    top_k: int = 5,
+    document_id: str | None = None,
+) -> list[dict]:
+    query_filter = None
+    if document_id:
+        query_filter = Filter(
+            must=[
+                FieldCondition(
+                    key="document_id",
+                    match=MatchValue(value=document_id),
+                )
+            ]
+        )
+    response = client.query_points(
+        collection_name=COLLECTION_NAME,
+        query=query_vector,
+        query_filter=query_filter,
+        limit=top_k,
+        with_payload=True,
+    )
+    
+    return [
+        {
+            "score": point.score,
+            "filename": point.payload["filename"],
+            "page": point.payload["page"],
+            "text": point.payload["text"],
+        }
+        for point in response.points
+    ]
